@@ -22,7 +22,7 @@ All code paths are in `soms/` on `release/SOMS-2027.1.0.0`. Run commands from `s
 ## 4. Delete Study
 
 - [x] 4.1 Narrow `Study::removeDocuments()` so signed rows are never written. Verify: integration test under `tests/php/Integration/Model/` deletes a study with one signed and one pending row, and the signed row is unchanged.
-- [x] 4.2 Keep permanently deleting the unsigned rows through the audited bulk `where(…)->delete()`, narrowed to `DateSigned IS NULL` (D5). Do not use the remover from 3.3 here. Verify: the same test asserts that the pending row no longer exists and that `auditGeneric` has a `'D'` entry for it with its values, the acting user ID and the timestamp.
+- [x] 4.2 Keep permanently deleting the unsigned rows through the audited bulk `where(…)->delete()`, limited to the unsigned rows locked by `UnsignedRequestDeleter` (D5). Do not use the remover from 3.3 here. Verify: the same test asserts that the pending row no longer exists and that `auditGeneric` has a `'D'` entry for it with its values, the acting user ID and the timestamp.
 
 ## 5. Edit signers / non-signable (`Document::afterSave()`)
 
@@ -54,6 +54,16 @@ All code paths are in `soms/` on `release/SOMS-2027.1.0.0`. Run commands from `s
 
 - [x] 9.1 Static checks and CI suites pass: `composer test:unit`, `composer analyze`, `composer phpcs`, `npm test`.
 - [x] 9.2 Run the ticket's steps on the local stack (`./up.sh` from `legacy/`), including Delete Study. Confirm `tblDocumentSignature` and `auditGeneric` match the spec scenarios, and that a removed signer no longer appears as pending in SOMS or in the document form's signer list (R1).
+
+## 10. PR #7928 review fixes
+
+- [x] 10.1 Treat a request with `DateCancelled` set as cancelled whatever `Deleted` says: add `DateCancelled IS NULL` to `findLiveRequest()`, `findRequestersOwedAllPartiesNotification()`, `getSignatureRequestDocDetails()`, `getSigners()`, `DocumentUser::getSignees()`, `User::getTotalPendingSignatures()` and the Sign-on-the-Line signing lookups (D7). Verify: `tests/php/Integration/Model/TimestampCancelledSignatureRequestReadsTest.php` seeds a request with only `DateCancelled` set and covers each read. It fails without the filters.
+- [x] 10.2 Free the slot of a cancelled document request before cart archival moves a signed cart request to the document, through `RemovedRequestSlotReleaser`, shared with the adder (D10). Verify: `tests/php/Integration/Model/CartDeactivateSignablesTest.php`: the signed request moves to `CartID = 0` and the cancelled request is deleted with a `'D'` audit entry. Without the fix the archival fails on the unique key.
+- [x] 10.3 Add `PendingRequestWriter` (D9) and route the remover and the statement update through it. The remover returns false when the request is no longer pending, and the updater deactivates placements only for cancelled requests. Verify: `tests/php/Integration/Services/PendingRequestWriterTest.php` and `SignatureRequestRemoverTest.php` (a request signed or cancelled after it was loaded is left unchanged, with no audit entry), and `tests/php/Unit/App/Service/Signing/DocumentSignerListUpdaterTest.php`.
+- [x] 10.4 Save signings through `PendingRequestWriter::saveIfPending()` in `POST /documents/signatures` (document request branch), `POST /api/v1/documents/sign`, and `SignOnTheLine::sign()` / `updateSignatures()` (D9). Verify: `PendingRequestWriterTest` covers a prepared signing of a pending request and of one no longer pending.
+- [x] 10.5 Lock the unsigned requests in `Study::removeDocuments()` through `UnsignedRequestDeleter` and delete exactly those (D5). Verify: `tests/php/Integration/Model/StudyRemoveDocumentsSignaturesTest.php` still passes.
+- [x] 10.6 Sign only the signer's own active Sign-on-the-Line placements, passing the API user from `POST /api/v1/documents/signontheline/sign` (D11). Verify: `tests/php/Integration/Model/SignOnTheLineSignPlacementTest.php` (an inactive placement and someone else's placement stay unsigned). It fails without the fix.
+- [ ] 10.7 Re-run the manual check on the local stack: remove a pending signer, then sign from a page opened before the removal, through the web sign dialog and through Sign-on-the-Line. Also archive a cart after removing its signer from the document. Verify: the signing is refused or skipped, the request stays cancelled, and the cart archives with the signed request on the document.
 
 ## Workflow follow-up
 

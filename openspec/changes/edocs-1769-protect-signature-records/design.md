@@ -37,7 +37,7 @@ Facts that shape the approach:
 **Non-Goals:**
 - No DB trigger on `tblDocumentSignature` (see D1).
 - No data cleanup. The orphan report is read-only, and cleanup is a separate ticket.
-- No change to the cart paths: they are already guarded and audited.
+- No change to the cart paths beyond D10: they are already guarded and audited.
 - eConsent paths (`EConsent::deactivate()`, `EConsent::setupDocumentSignatures()`). Out of scope by ticket decision. They move to a separate ticket for the Engage team.
 
 ## Decisions
@@ -54,14 +54,14 @@ Removals go through the `DocumentSignature` model, so `Record` writes the audit 
 New service in `app/Service/Signing/` (namespace `CTMS\App\Service\Signing`), split along the team convention:
 - **Live-request reader**: loads the document's live non-cart, non-sheet requests (`CartID = 0`, `DateSheetSignature IS NULL`, `Deleted = 0`, `DateCancelled IS NULL`).
 - **Signer-list differ**: a pure function. Given the live rows and the submitted signer IDs and statements, it returns `toRemove` (unsigned rows whose user is not listed), `toUpdateStatement` and `toAdd`. Signed rows are never placed in `toRemove`. This is where the guard lives.
-- **Request remover**: cancels one row in place through the model (D7), and refuses a row with `DateSigned` set by throwing a `LogicException`, as defence in depth.
+- **Request remover**: cancels one row in place through the model (D7), and refuses a row with `DateSigned` set by throwing a `LogicException`, as defence in depth. It writes through the pending-request writer (D9) and returns false when the stored row was signed or cancelled after it was read. The updater then leaves that signer's Sign-on-the-Line placements active (D4).
 
 `Document::afterSave()` calls the service for both branches. For `Signable == 0`, every live unsigned row goes to `toRemove`.
 *Why:* revival via audited `save()` would write two `'U'` rows per kept signer on every save, which floods the audit trail. The diff only touches rows that change.
 *Alternative:* keep mark-and-sweep and only swap the final raw delete for an audited delete. Rejected: it keeps the revive dance and the Sign-on-the-Line ordering bug.
 
 ### D3. Re-adding a removed signer replaces the cancelled request
-When adding a signer, the "do they already have a request" check ignores document requests that are `Deleted = 1` or `DateCancelled IS NOT NULL`. Cart rows and signed rows match as they do today, to avoid changing who gets a duplicate non-cart request (see Risks). Because of the unique key on `(CartID, DocumentID, UserID)`, the cancelled request still holds the signer's one document-request slot, so it is permanently deleted through the audited model delete (a `'D'` entry per column with its values, the acting user and the time) and the new request is inserted, in one transaction. The signer gets a new `DateRequest` and a notification, which meets spec "Re-adding a removed signer creates a new request". A signed request is never deleted. The cancelled request is never reopened (OQ1): its cancellation and its deletion both stay in the audit trail.
+When adding a signer, the "do they already have a request" check ignores document requests that are `Deleted = 1` or `DateCancelled IS NOT NULL`. Cart rows and signed rows match as they do today, to avoid changing who gets a duplicate non-cart request (see Risks). Because of the unique key on `(CartID, DocumentID, UserID)`, the cancelled request still holds the signer's one document-request slot, so it is permanently deleted (`RemovedRequestSlotReleaser`, shared with D10) through the audited model delete (a `'D'` entry per column with its values, the acting user and the time) and the new request is inserted, in one transaction. The signer gets a new `DateRequest` and a notification, which meets spec "Re-adding a removed signer creates a new request". A signed request is never deleted. The cancelled request is never reopened (OQ1): its cancellation and its deletion both stay in the audit trail.
 *Alternatives:* widen the unique key with a live-request flag, which keeps both rows but is a schema change on every customer DB; or reset the cancelled row into the new request, which reopens it against OQ1. Both rejected on 2026-11-26.
 
 ### D4. Sign-on-the-Line deactivation driven by `toRemove`
@@ -69,14 +69,14 @@ When adding a signer, the "do they already have a request" check ignores documen
 
 ### D5. Delete Study deletes pending requests, never signed rows
 `Study::removeDocuments()` keeps its audited bulk delete (`DocumentSignature::factory()->where(…)->delete()`, which writes a `'D'` audit row per deleted row through `IAuditable`), narrowed to `DateSigned IS NULL`. Pending requests are permanently deleted with an audit entry, as today. Signed rows are never touched and stay attached to the soft-deleted document. Every reader already filters `tblDocument.Deleted = 0`.
-This path does not use the D2 request remover, because the decision here is to delete, not cancel. Its guard is therefore the `DateSigned IS NULL` condition in the `where()`, and an integration test pins it (task 4.1).
+This path does not use the D2 request remover, because the decision here is to delete, not cancel. Its guard is `UnsignedRequestDeleter`: in one transaction it locks the document's unsigned requests (`SELECT … FOR UPDATE`) and deletes exactly those IDs through the audited bulk delete. A request signed in the meantime is either seen as signed and kept, or its signing waits and then finds the request gone (D9). An integration test pins the result (task 4.1).
 *Why:* ticket decision (OQ2 = B). The documents are soft-deleted, so their pending requests are no longer actionable, and the audit entry keeps the evidence.
 
 ### D6. Opt-in per-row remove control
 `ItemSelector` gets an optional `canRemoveItem(item)` prop that defaults to always true, so the other five users are unchanged. `DocumentForm` passes `item => !(item.signer && item.signer.DateSigned)`. The server rule (D2) still holds if a tampered form drops a signed signer.
 
 ### D7. Signer removal cancels in place
-Confirmed on the ticket (OQ1 = A). Removing an unsigned signer by editing the signer list or by making the document non-signable **cancels the request in place**: `DateCancelled = UTC now`, `Deleted = 1`, `save()`. `Record` audits it as `'U'` with old and new values, the acting user and the time. It keeps the row as evidence and matches the eConsent precedent. Every SOMS cancellation sets both columns, so reads that filter `Deleted = 0` hide it. The paths this change touches also check `DateCancelled IS NULL`, because a request with a cancellation date is cancelled by definition. A cancelled request is never reopened. Re-adding the signer deletes it, with an audit entry, and creates a new row (D3).
+Confirmed on the ticket (OQ1 = A). Removing an unsigned signer by editing the signer list or by making the document non-signable **cancels the request in place**: `DateCancelled = UTC now`, `Deleted = 1`, `save()`. `Record` audits it as `'U'` with old and new values, the acting user and the time. It keeps the row as evidence and matches the eConsent precedent. A request counts as cancelled when `Deleted = 1` or `DateCancelled` is set. Every SOMS cancellation sets both, but every live read this change touches checks both columns (`Deleted = 0 AND DateCancelled IS NULL`), so a row that has only a cancellation date is hidden too (PR #7928 review). A cancelled request is never reopened. Re-adding the signer deletes it, with an audit entry, and creates a new row (D3).
 
 ### D8. Orphan investigation is a read-only report
 SQL is run against staging with the read-only account, and results are attached to the ticket. Categories:
@@ -90,12 +90,32 @@ SQL is run against staging with the read-only account, and results are attached 
 
 The queries are in `orphan-report.sql` in this change folder: a summary and a sample of up to 50 rows per category.
 
+### D9. Writes to a pending request lock and recheck the row
+Added after the PR #7928 review. A request is read, checked and then written, and another request can sign or cancel it in between: a cancellation could overwrite a fresh signature, or a signing could land on a request that was just cancelled. `PendingRequestWriter` closes this. In one transaction it locks the row (`SELECT … FOR UPDATE`, which reads the latest committed row) and writes only if the row is still pending: `DateSigned IS NULL`, `Deleted = 0`, `DateCancelled IS NULL`. Otherwise it writes nothing and returns false. Of two racing writes, the one that locks the row first wins, and the other finds it no longer pending.
+
+Every write to a pending request goes through it:
+- the D2 remover (cancel) and the statement update in the signer-list updater;
+- `POST /documents/signatures` (document request branch) and `POST /api/v1/documents/sign`, which return `DocumentSignature::NOT_PENDING_ERROR` when the guard refuses;
+- `SignOnTheLine::sign()` and the presign in `updateSignatures()`, which log a warning, because that endpoint returns no errors to the client.
+
+*Alternative:* a conditional `UPDATE … WHERE ID = ? AND DateSigned IS NULL` with an affected-row check. Rejected because `Record::save()` writes the audit entry before its `UPDATE`. An `UPDATE` that matched nothing would leave an audit entry for a change that never happened, and rolling it back would also roll back the caller's enclosing transaction, since `Record` rollbacks are not nested.
+
+Consequence: the web sign path now refuses to sign an already signed document request again, as the API path already did. Before, it overwrote `DateSigned` and the statement.
+
+### D10. Cart archival frees the slot of a cancelled document request
+`Cart::deactivateSignables()` moves a cart's signed requests to the document by setting `CartID = 0`. Before this change a removed document request was destroyed, so the `(0, DocumentID, UserID)` slot was free. Now the cancelled request holds it and the move fails on the unique key. For each row it moves, the archival first deletes a cancelled, unsigned document request of the same signer on the same document through `RemovedRequestSlotReleaser` (audited, as in D3), in the same transaction as the move.
+
+### D11. Sign-on-the-Line signs only the signer's own active placements
+`SignOnTheLine::sign()` used to accept any posted placement ID. D4 deactivates a removed signer's placements, but a page opened before the removal could still sign them. The sign endpoint now passes the API user, and only placements with `Active = 1` that belong to that user are signed. Other IDs are skipped, as unknown IDs were before.
+
 ## Risks / Trade-offs
 
 - [Cart-row matching in the signer loop: a user with a pending cart request currently matches that cart row] → D3 keeps cart matching unchanged and only excludes removed rows. A regression test covers "signer with a pending cart request is added to document signers".
 - [Cancelled rows accumulate in `tblDocumentSignature`] → Every live-row query in the touched paths already filters `Deleted = 0`. Volume is bounded by how often signers are edited.
 - [Other SOMS reads that select signatures without a `Deleted` filter would now see cancelled rows that used to be destroyed] → Task 1.3 audited these reads (see "SOMS reads without a `Deleted` filter"). The ones marked "fix here" are fixed in this change.
 - [`ItemSelector` is shared] → The new prop is opt-in and defaults to the current behaviour. The existing `ItemSelector.test.js` is extended.
+- [Row locks from D9] → Each lock covers one request row and lasts only for its write. Delete Study locks a document's unsigned requests while it deletes them.
+- [Signing an already signed request again on the web path is now refused (D9)] → It matches the API path and the rule that a signed record is never changed. A double submit gets the error on the second request, and the first signing stands.
 - [DB-dependent PHP tests are excluded from CI] → The differ is pure and unit-tested in CI. The paths that touch the database are covered by integration tests run locally and by the manual steps from the ticket.
 
 ## SOMS reads without a `Deleted` filter
@@ -108,6 +128,8 @@ The rows this change newly keeps:
 - **Signed rows on documents soft-deleted by Delete Study** (D5). These are not new in kind: `Document::softDelete()` already leaves every signature row in place, so readers meet signed and pending rows on deleted documents today. No read is affected by this group.
 
 Never-signed cancelled rows can't affect reads that only select `DateSigned IS NOT NULL`. Cart-scoped reads (`CartID = <cart>`) can't see them either, since they have `CartID = 0`.
+
+Every "fix here" filter below also checks `DateCancelled IS NULL` (D7). Signing writes are also guarded by D9.
 
 | # | Read | What a cancelled row would do | Verdict |
 |---|---|---|---|

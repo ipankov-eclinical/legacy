@@ -13,7 +13,9 @@ SOMS removes `tblDocumentSignature` rows with hard deletes that never check whet
 - Delete Study (`Study::removeDocuments()`) keeps signed signature rows attached to the soft-deleted documents. It still permanently deletes pending (unsigned) requests, with an audit entry, as it does today.
 - Re-adding a signer who was previously removed creates a fresh request (new `DateRequest`, notification sent). The cancelled request is never reopened: it is permanently deleted with an audit entry, because a signer can hold only one document request per document. Today the hard delete gives this behaviour implicitly. It must stay true once rows are no longer destroyed.
 - Sign-on-the-Line entries for removed signers are deactivated on the edit-signers path. Today the lookup runs after the hard delete and always finds nothing, so they are never deactivated.
-- SOMS reads that would otherwise show a cancelled request ignore it: the document form's signer list, pending-signature counts, Sign-on-the-Line signees, statement preselection and signing notifications. Signing a cancelled request through the web sign endpoint is refused. The list of reads comes from the audit in `design.md` ("SOMS reads without a `Deleted` filter").
+- SOMS reads that would otherwise show a cancelled request ignore it: the document form's signer list, pending-signature counts, Sign-on-the-Line signees, statement preselection and signing notifications. A request counts as cancelled when `Deleted = 1` or `DateCancelled` is set. Signing a cancelled request is refused on the web, API and Sign-on-the-Line sign paths, and Sign-on-the-Line signs only the signer's own active placements. The list of reads comes from the audit in `design.md` ("SOMS reads without a `Deleted` filter").
+- Cancelling a request, changing its statement and signing it lock the request's row and check it again before writing, so a signing and a removal that happen at the same moment never both apply. Delete Study locks the pending requests it deletes. Signing an already signed request again is refused.
+- Archiving a cart still moves its signed requests to the document. When the signer's cancelled document request holds that slot (unique key on `CartID`, `DocumentID`, `UserID`), it is deleted first, with an audit entry.
 - Document form UI: a signer who has signed shows no remove ("X") control. The server also refuses to remove a signed signer if one is submitted anyway.
 - A read-only investigation report identifies existing orphaned signatures and orphaned pending requests, as input to a separate data-cleanup ticket.
 
@@ -31,10 +33,13 @@ The open questions were answered on the ticket on 2026-11-25 (see `design.md`, "
 
 - `soms/app/models/Document.php`: `afterSave()` signer handling (`Signable == 1` and `Signable == 0` branches), `getSigners()`, `getSignatureRequestDocDetails()`.
 - `soms/app/models/Study.php`: `removeDocuments()`.
+- `soms/app/models/Cart.php`: `deactivateSignables()`.
+- `soms/app/models/CTMS/SignOnTheLine/SignOnTheLine.php`: `sign()` and the presign in `updateSignatures()`.
+- New services in `soms/app/Service/Signing/`: the signer-list updater and its parts (D2), `PendingRequestWriter` (D9), `RemovedRequestSlotReleaser` (D3, D10), `UnsignedRequestDeleter` (D5).
 - `soms/app/models/DocumentSignature.php`: cancelled-request guard in `validateSignature()`, and finders for the live request and the all-parties notification requesters.
 - `soms/app/models/User.php`: `getTotalPendingSignatures()`.
 - `soms/app/models/CTMS/SignOnTheLine/DocumentUser.php`: `getSignees()`.
-- `soms/app/controllers/documents.php`: `POST /documents/signatures`, `GET /api/v1/documents/users/all`. `soms/app/controllers/api.php`: `GET /api/v1/documents/signature-statements`.
+- `soms/app/controllers/documents.php`: `POST /documents/signatures`, `GET /api/v1/documents/users/all`, `POST /api/v1/documents/signontheline/sign`. `soms/app/controllers/api.php`: `GET /api/v1/documents/signature-statements`, `POST /api/v1/documents/sign`.
 - `soms/app/comp/DocumentForm.jsx`, `soms/app/comp/ItemSelector.jsx` (shared by 6 components): per-row remove control.
 - Not `soms/app/models/CTMS/EConsent/EConsent.php`: the eConsent paths are out of scope (separate Engage team ticket).
 - No schema change: `DateCancelled` and `Deleted` already exist on `tblDocumentSignature`.
