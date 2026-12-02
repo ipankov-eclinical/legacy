@@ -47,13 +47,13 @@ All code paths are in `soms/` on `release/SOMS-2027.1.0.0`. Run commands from `s
 
 ## 8. Orphan investigation report (read-only)
 
-- [ ] 8.1 Write the read-only SQL for the four categories in design D8, kept in this change folder as `orphan-report.sql`. Verify: each query runs without error against the local docker DB.
+- [x] 8.1 Write the read-only SQL for the four categories in design D8, kept in this change folder as `orphan-report.sql`. Verify: each query runs without error against the local docker DB.
 - [ ] 8.2 Run the report on staging with the read-only account for the agreed sites, and attach the counts and a sample of IDs to EDOCS-1769 as input for a cleanup ticket. Verify: comment on the ticket with the results.
 
 ## 9. Integration checks
 
-- [ ] 9.1 Static checks and CI suites pass: `composer test:unit`, `composer analyze`, `composer phpcs`, `npm test`.
-- [ ] 9.2 Run the ticket's steps on the local stack (`./up.sh` from `legacy/`), including Delete Study. Confirm `tblDocumentSignature` and `auditGeneric` match the spec scenarios, and that a removed signer no longer appears as pending in SOMS or in the document form's signer list (R1).
+- [x] 9.1 Static checks and CI suites pass: `composer test:unit`, `composer analyze`, `composer phpcs`, `npm test`.
+- [x] 9.2 Run the ticket's steps on the local stack (`./up.sh` from `legacy/`), including Delete Study. Confirm `tblDocumentSignature` and `auditGeneric` match the spec scenarios, and that a removed signer no longer appears as pending in SOMS or in the document form's signer list (R1).
 
 ## Workflow follow-up
 
