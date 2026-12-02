@@ -6,11 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Do not commit or push unless the user explicitly asks you to.** Finishing a task, passing tests or completing an OpenSpec task is not permission. Stage, commit and push only on an explicit request, and only in the repo the request names.
 
-Four skills in `.claude/skills/` (each a `<name>/SKILL.md`, run as a slash command) handle git and the PR. The first three take an optional repo argument: empty means this repo, `soms` means the `soms/` repo. `/commit-changes` and `/update-branch` are marked `disable-model-invocation`, so only the user starts them.
+Five skills in `.claude/skills/` (each a `<name>/SKILL.md`, run as a slash command) handle git and the PR. The first three take an optional repo argument: empty means this repo, `soms` means the `soms/` repo. `/commit-changes` and `/update-branch` are marked `disable-model-invocation`, so only the user starts them.
 - `/commit-message [soms]` writes a one-line message, `TICKET-123: <imperative summary>`, taking the ticket from the branch name. It never stages or commits.
 - `/commit-changes [soms]` runs `/commit-message`, then commits: it uses what is staged, or `git add -A` if nothing is. It refuses to stage likely-secret files, never pushes and never amends. Running it counts as an explicit request to commit, but not to push.
 - `/update-branch [soms] [base]` merges `origin/<base>` into the current branch: by default, the branch it was made from. It resolves conflicts, then checks how the incoming changes affect the branch's work and its OpenSpec change, and asks about any spec changes or merge decisions. Running it counts as an explicit request for that one merge commit. It never pushes, rebases or stashes, and it makes follow-up fixes only when asked.
 - `/pr-description` writes the PR description for the `soms/` branch from the team's fixed template and prints it. It takes no argument, needs the PR to exist already, and never edits the PR or commits.
+- `/check-pr-comments` reads the open review comments on the `soms/` branch's PR, explains each one against the code and the ticket's scope, and suggests a fix, a decline or a deferral. It takes no argument and only reads: it never edits, replies, commits or pushes.
 
 ## What this workspace is
 
