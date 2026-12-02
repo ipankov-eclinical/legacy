@@ -85,7 +85,10 @@ SQL is run against staging with the read-only account, and results are attached 
 3. Signature rows whose `DocumentID` has no `tblDocument` row.
 4. Evidence of destroyed signed rows:
    - `auditGeneric` `'D'` rows on `tblDocumentSignature` whose recorded `DateSigned` is non-null (Delete Study path).
-   - Documents with a signed file or hash but no signed signature row (edit-signers path, which left no audit trace).
+   - Documents with a signed file or hash but no signed signature row (edit-signers path, which left no audit trace). Certified documents, documents with a signature sheet, consent tracking documents (`patient.consent`) and eConsent documents are left out: they get a signed file without any signer, or keep their signatures elsewhere.
+   - Requests the audit trail shows as signed (a `'U'` entry with a `DateSigned` value) whose row no longer exists and has no `'D'` entry: destroyed by a raw delete. Their document and signer come from the insert (`'I'`) entry.
+
+The queries are in `orphan-report.sql` in this change folder: a summary and a sample of up to 50 rows per category.
 
 ## Risks / Trade-offs
 
