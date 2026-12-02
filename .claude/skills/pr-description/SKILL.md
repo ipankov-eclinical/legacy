@@ -1,4 +1,5 @@
 ---
+name: pr-description
 description: Create PR description for the soms branch by the GitHub PR template
 allowed-tools: Read, Glob, Grep, Bash(git -C soms status:*), Bash(git -C soms branch:*), Bash(git -C soms log:*), Bash(git -C soms diff:*), Bash(git -C soms merge-base:*), Bash(git -C soms rev-parse:*), Bash(git -C soms remote:*), Bash(git -C soms fetch:*), Bash(gh pr view:*)
 ---

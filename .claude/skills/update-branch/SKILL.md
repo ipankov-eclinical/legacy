@@ -1,7 +1,9 @@
 ---
+name: update-branch
 description: Merge the branch's origin base into the current branch, resolve conflicts, and check what the incoming changes mean for the current work
 argument-hint: "[soms] [base-branch]  (empty = this repo, soms = soms/ repo; base defaults to the branch this one was made from)"
 allowed-tools: Skill, Read, Edit, Write, Glob, Grep, AskUserQuestion, Bash(git status:*), Bash(git branch:*), Bash(git log:*), Bash(git diff:*), Bash(git show:*), Bash(git rev-parse:*), Bash(git rev-list:*), Bash(git merge-base:*), Bash(git for-each-ref:*), Bash(git ls-files:*), Bash(git remote:*), Bash(git fetch:*), Bash(git merge:*), Bash(git add:*), Bash(git commit:*), Bash(git -C soms status:*), Bash(git -C soms branch:*), Bash(git -C soms log:*), Bash(git -C soms diff:*), Bash(git -C soms show:*), Bash(git -C soms rev-parse:*), Bash(git -C soms rev-list:*), Bash(git -C soms merge-base:*), Bash(git -C soms for-each-ref:*), Bash(git -C soms ls-files:*), Bash(git -C soms remote:*), Bash(git -C soms fetch:*), Bash(git -C soms merge:*), Bash(git -C soms add:*), Bash(git -C soms commit:*), Bash(openspec:*), Bash(docker exec:*), Bash(docker ps:*)
+disable-model-invocation: true
 ---
 
 You are bringing the current branch up to date with the origin branch it was made from, and then working out what the incoming changes mean for the work on this branch. Always adhere to any rules or requirements set out in any CLAUDE.md files. In particular, this setup is SOMS only: judge and report everything on SOMS alone.

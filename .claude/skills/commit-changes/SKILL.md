@@ -1,7 +1,9 @@
 ---
+name: commit-changes
 description: Commit current changes with a one line message from /commit-message
 argument-hint: "[soms]  (empty = this repo, soms = soms/ repo)"
 allowed-tools: Skill, Read, Glob, Grep, Bash(git status:*), Bash(git branch:*), Bash(git log:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git add:*), Bash(git commit:*), Bash(git -C soms status:*), Bash(git -C soms branch:*), Bash(git -C soms log:*), Bash(git -C soms diff:*), Bash(git -C soms rev-parse:*), Bash(git -C soms add:*), Bash(git -C soms commit:*)
+disable-model-invocation: true
 ---
 
 You are committing the uncommitted work in one repo of this workspace, using the message that `/commit-message` writes. Always adhere to any rules or requirements set out in any CLAUDE.md files.
