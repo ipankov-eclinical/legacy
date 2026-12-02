@@ -86,3 +86,21 @@ Submit a signer list without A through the API or devtools (resend the document 
 
 ## Record the result
 Tick 9.2 in `tasks.md` when every **Expect** holds. Note any mismatch against the spec scenarios in `design.md` or on the ticket, with the SQL output.
+
+## Task 10.7: PR #7928 review fixes (run 2026-12-02)
+
+Run over HTTP with curl against the local stack, as `admin`, on copies of document 52801 (documents 53129, 53130, 53131). A page opened before a removal posts the request or placement ID it was loaded with, so each "stale page" step posts that old ID. Signers were added and removed through the document form save (`POST /documents/studysite` with `_signer[]`). Login: `POST index.php?action=/auth/simple-login` (`Input1`, `Input2`), then send the `SESSID` cookie by hand: it is marked `secure`, so curl drops it over plain HTTP.
+
+Local DB note: admin's `PasswordDate` (2026-06-04) had passed the expiry window, so every login set `ResetPassword = 3` and the web routes redirected to the login page. It was reset with `UPDATE tblUser SET ResetPassword = 0, PasswordDate = UTC_TIMESTAMP() WHERE UserID = 1`. `docker/db/002-local-setup.sql` does not reset these columns.
+
+| # | Check | Result |
+|---|---|---|
+| W | Admin and testuser requested; admin removed; the stale web sign posts admin's old request ID to `POST /documents/signatures` | Pass. "This signature request has been cancelled and can no longer be signed." The row stays cancelled with `DateSigned` null, and no audit entry is added. |
+| R | Admin re-added (the cancelled request is deleted with a `'D'` audit entry; new request 61640). A second DB session locks the row, waits 6 s, cancels it and commits, while the web sign for it runs | Pass. The sign waited about 6 s on the lock and returned `NOT_PENDING_ERROR`. The row is cancelled with `DateSigned` null. |
+| R2 | The reverse: a DB session locks admin's new request (61641), waits 6 s and signs it, while the form save removes admin | Pass. The request is signed and not cancelled. Its only audit entries are its insert. |
+| S | Active placement 296 for admin on 53130; admin removed (the placement becomes `Active = 0`); the stale Sign-on-the-Line sign posts placement 296 to `POST /api/v1/documents/signontheline/sign` | Pass. Placement 296 stays unsigned, and admin's request stays cancelled and unsigned. |
+| S+ | Control: admin re-added, active placement 297, signed through the same endpoint | Pass. Placement 297 and admin's request 61644 are signed, so the endpoint and the guard let a pending signing through. |
+| C | On 53131, admin's document request 61645 cancelled through the form; cart 44 with a cart request for admin, signed through `POST /documents/signatures` (cart branch); cart archived with `DELETE /carts` | Pass. Archive returns `status 0`; cart `Status = 3`. The signed request 61647 moves to `CartID = 0` (`SoftDeleteFlag = 44`). 61645 is deleted, with 31 `'D'` audit entries holding its values (including `DateCancelled`) under admin's user ID. |
+
+The test documents, cart 44 and the placements are left in the local DB. `./down.sh -v` drops them.
+
