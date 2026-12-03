@@ -14,7 +14,9 @@
 -- Live = not removed (Deleted = 0), not cancelled (DateCancelled IS NULL), not signed, and not a
 -- signature-sheet entry. Delete Study removes the study row and soft-deletes its documents, but
 -- it only reaches the documents of one of the study's folders, so documents in its other folders
--- can still be live. Cart requests are counted separately (CartID > 0).
+-- can still be live. Deleting a single document also leaves its requests live, so most rows in the
+-- 'document deleted' group can come from ordinary document deletes. Cart requests are counted
+-- separately (CartID > 0).
 -- ---------------------------------------------------------------------------------------------------
 
 SELECT
@@ -74,7 +76,9 @@ LIMIT 50;
 --
 -- Left behind by the edit-signers path, which looked placements up only after it had deleted the
 -- requests (D4), so it never deactivated any. A placement set up for a signer before the document
--- was first saved with signers can look the same.
+-- was first saved with signers can look the same. Delete Study deletes the pending requests of the
+-- documents it reaches but leaves their placements active, so those rows show up in the
+-- 'document deleted' group.
 -- ---------------------------------------------------------------------------------------------------
 
 SELECT
