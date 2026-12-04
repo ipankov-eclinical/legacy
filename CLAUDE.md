@@ -6,19 +6,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Do not commit or push unless the user explicitly asks you to.** Finishing a task, passing tests or completing an OpenSpec task is not permission. Stage, commit and push only on an explicit request, and only in the repo the request names.
 
-Five skills in `.claude/skills/` (each a `<name>/SKILL.md`, run as a slash command) handle git and the PR. The first three take an optional repo argument: empty means this repo, `soms` means the `soms/` repo. `/commit-changes` and `/update-branch` are marked `disable-model-invocation`, so only the user starts them.
-- `/commit-message [soms]` writes a one-line message, `TICKET-123: <imperative summary>`, taking the ticket from the branch name. It never stages or commits.
-- `/commit-changes [soms]` runs `/commit-message`, then commits: it uses what is staged, or `git add -A` if nothing is. It refuses to stage likely-secret files, never pushes and never amends. Running it counts as an explicit request to commit, but not to push.
-- `/update-branch [soms] [base]` merges `origin/<base>` into the current branch: by default, the branch it was made from. It resolves conflicts, then checks how the incoming changes affect the branch's work and its OpenSpec change, and asks about any spec changes or merge decisions. Running it counts as an explicit request for that one merge commit. It never pushes, rebases or stashes, and it makes follow-up fixes only when asked.
-- `/pr-description` writes the PR description for the `soms/` branch from the team's fixed template and prints it. It takes no argument, needs the PR to exist already, and never edits the PR or commits.
-- `/check-pr-comments` reads the open review comments on the `soms/` branch's PR, explains each one against the code and the ticket's scope, and suggests a fix, a decline or a deferral. It takes no argument and only reads: it never edits, replies, commits or pushes.
+Five global skills (in `~/.agents/skills/`, linked from `~/.claude/skills/`, so they are not part of this repo) handle git and the PR. Each one works on the git repo of the folder Claude was started in, never on another folder, and warns if that folder is not a git repo. `/commit-changes` and `/update-branch` are marked `disable-model-invocation`, so only the user starts them.
+- `/commit-message` writes a one-line message, `TICKET-123: <imperative summary>`, taking the ticket from the branch name. It never stages or commits.
+- `/commit-changes` runs `/commit-message`, then commits: it uses what is staged, or `git add -A` if nothing is. It refuses to stage likely-secret files, never pushes and never amends. Running it counts as an explicit request to commit, but not to push.
+- `/update-branch [base]` merges `origin/<base>` into the current branch: by default, the branch it was made from. It resolves conflicts, then checks how the incoming changes affect the branch's work and its OpenSpec change, and asks about any spec changes or merge decisions. Running it counts as an explicit request for that one merge commit. It never pushes, rebases or stashes, and it makes follow-up fixes only when asked.
+- `/pr-description` writes the PR description for the current branch from the repo's PR template, or the team's fixed template if it has none, and prints it. It takes no argument, needs the PR to exist already, and never edits the PR or commits.
+- `/check-pr-comments` reads the open review comments on the current branch's PR, explains each one against the code and the ticket's scope, and suggests a fix, a decline or a deferral. It takes no argument and only reads: it never edits, replies, commits or pushes.
+
+Which repo they act on:
+- Started in `legacy/`, they act on this repo (the OpenSpec changes and the Docker stack). That is the right place for planning commits.
+- For the `soms/` repo, start Claude in `soms/` (this CLAUDE.md is still loaded from the parent folder). They do not take a `soms` argument any more. They only look for OpenSpec changes in the repo they run in, so when working on `soms/` point them at `../openspec/changes/<ticket>-*/` yourself.
 
 ## What this workspace is
 
 `legacy/` is its own git repo (`main`). It holds:
 - the local SOMS-only Docker stack: `docker-compose.yml`, `up.sh`, `down.sh`, `js.sh`, `docker/` (see `Readme.md`);
-- OpenSpec planning for SOMS work: `openspec/changes/<change>/` (proposal, design, specs, tasks);
-- the slash commands above.
+- OpenSpec planning for SOMS work: `openspec/changes/<change>/` (proposal, design, specs, tasks).
 
 `soms/` is a **separate git repo** (gitignored here) with its own branches. Run git commands for it as `git -C soms <cmd>` and check which repo you are in before any git command. The OpenSpec tasks name the SOMS branch they target, e.g. `release/SOMS-2027.1.0.0`.
 
